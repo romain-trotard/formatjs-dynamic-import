@@ -1,46 +1,81 @@
-# Getting Started with Create React App
+# Reproduction formatjs polyfills with variable dynamic import
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+This project was bootstrapped with an ejected [Create React App](https://github.com/facebook/create-react-app) not to have typescript version problems.
 
-## Available Scripts
+In my example, I try to polyfill thanks to `@formatjs/intl-datetimeformat` but the problem is present for every `@formats` packages exposing some `locale-data`.
 
-In the project directory, you can run:
+## Step to reproduce
 
-### `npm start`
+- Install the packages
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
+```bash
+npm i
+```
 
-The page will reload if you make edits.\
-You will also see any lint errors in the console.
+- Try to build 
 
-### `npm test`
+```bash
+npm run build
+```
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
 
-### `npm run build`
+## Explanation of the problem
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+We can see that from version `7.0.0` of `@formatjs/intl-datetimeformat` is exposing thanks to `exports` property:
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+```json
+{
+  "exports": {
+    ".": "./index.js",
+    "./polyfill.js": "./polyfill.js",
+    "./polyfill-force.js": "./polyfill-force.js",
+    "./should-polyfill.js": "./should-polyfill.js",
+    "./add-all-tz.js": "./add-all-tz.js",
+    "./add-golden-tz.js": "./add-golden-tz.js",
+    "./locale-data/*": "./locale-data/*"
+  },
+}
+```
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+> **Note:** The commit is the following one https://github.com/formatjs/formatjs/commit/c717c1adee58ad9d7604c74a4bafca2628e2a0a8
 
-### `npm run eject`
+The problem comes when projects want to dynamically import a variable locale:
 
-**Note: this is a one-way operation. Once you `eject`, you can’t go back!**
+```ts
+await import(`@formatjs/intl-datetimeformat/locale-data/${locale}.js`)
+```
 
-If you aren’t satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+> **Note:** You can see the code in the `App.tsx` file.
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you’re on your own.
+In this case, `webpack` will try to see if `@formatjs/intl-datetimeformat/locale-data` is accessible because `webpack` cannot know what will be the `locale` value -> the first non dynamic part.
 
-You don’t have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn’t feel obligated to use this feature. However we understand that this tool wouldn’t be useful if you couldn’t customize it when you are ready for it.
+But the problem is that each package, does not expose the `locale-data` folder only.
 
-## Learn More
 
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
+`"./locale-data/*": "./locale-data/*"` is nice if the dynamic import has no variable.
 
-To learn React, check out the [React documentation](https://reactjs.org/).
+
+i.e. `await import('@formatjs/intl-datetimeformat/locale-data/en.js');` works fine.
+
+> **Note**: A similar issue has been opened in 2023 when this `exports` has been tried but caused the same issue https://github.com/formatjs/formatjs/issues/4127.
+
+## Solution
+
+The solution is to expose the `locale-data` folder alone too.
+
+
+```json
+{
+  "exports": {
+    ".": "./index.js",
+    "./polyfill.js": "./polyfill.js",
+    "./polyfill-force.js": "./polyfill-force.js",
+    "./should-polyfill.js": "./should-polyfill.js",
+    "./add-all-tz.js": "./add-all-tz.js",
+    "./add-golden-tz.js": "./add-golden-tz.js",
+    "./locale-data/*": "./locale-data/*",
+    "./locale-data": "./locale-data"
+  },
+}
+```
+
